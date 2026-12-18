@@ -15,15 +15,45 @@
 
     <script type="module">
         import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-        import { getDatabase, ref, onValue, update } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+        import { getAuth, signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+        import { getDatabase } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
 
         import { firebaseConfig } from './firebase-config.js';
         import { setupSimulator } from './app.js';
 
+        // The simulator stands in for physical hardware, but the rules grant no
+        // hardware exemption: homes/$homeId requires auth != null AND membership of
+        // meta/members, for reads and writes alike. So it signs in as its own device
+        // account, whose UID is seeded into the members map, and is just another
+        // member as far as the database is concerned. Without this, every read fails
+        // with permission_denied.
+        //
+        // Sign-in must complete BEFORE setupSimulator. Attaching the listeners first
+        // fires them while still anonymous, and every one fails permission denied.
+        //
+        // sim-credentials.js is gitignored, so a fresh clone (or a deploy from one)
+        // does not have it. It is imported dynamically so that a missing file shows
+        // up as an error on the page; a static import would fail the whole module
+        // and leave the page stuck on "Connecting..." with no explanation.
         const app = initializeApp(firebaseConfig);
-        const db = getDatabase(app);
+        const status = document.getElementById('connection-status');
 
-        setupSimulator(db);
+        try {
+            status.textContent = 'Signing in...';
+            const { simCredentials } = await import('./sim-credentials.js');
+            await signInWithEmailAndPassword(
+                getAuth(app),
+                simCredentials.email,
+                simCredentials.password
+            );
+            setupSimulator(getDatabase(app));
+        } catch (error) {
+            // Failing silently here looks exactly like "the home has no devices",
+            // which is the wrong thing to be debugging at demo time.
+            status.textContent = `Sign-in failed (${error.code || error.message}) — see simulator/sim-credentials.js`;
+            status.style.color = 'red';
+            console.error(error);
+        }
     </script>
 </body>
 </html>
